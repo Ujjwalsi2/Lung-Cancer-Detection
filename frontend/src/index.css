@@ -1,0 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-ink-950: #0a1a2f;
+  --color-ink-900: #10253f;
+  --color-ink-800: #16324f;
+  --color-ink-700: #1d4066;
+  --color-brand-50: #eef5fd;
+  --color-brand-100: #d9e9fa;
+  --color-brand-200: #b3d3f5;
+  --color-brand-500: #2f7de1;
+  --color-brand-600: #1f66c8;
+  --color-brand-700: #1a55a8;
+  --color-brand-800: #164588;
+}
+
+body {
+  @apply bg-[#f2f5f9] text-slate-800 antialiased;
+  font-family: var(--font-sans);
+}
+
+/* Dark mode */
+html.dark { color-scheme: dark; }
+html.dark body { @apply bg-[#0b1220] text-slate-200; }
+html.dark .card { @apply border-slate-700/70 bg-[#131c30]; }
+html.dark .input { @apply border-slate-600 bg-[#0f172a] text-slate-100 placeholder:text-slate-500 focus:border-brand-500; }
+html.dark .label { @apply text-slate-400; }
+html.dark .nav-item { @apply text-slate-400 hover:bg-white/5 hover:text-white; }
+html.dark .nav-item-active { @apply bg-brand-600/20 text-white; }
+html.dark .chip { @apply border border-slate-700/60; }
+html.dark .score-track { @apply bg-slate-700/60; }
+
+@layer components {
+  .btn-primary, .btn-secondary, .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold
+           transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-white shadow-sm hover:bg-brand-700;
+  }
+  .btn-secondary {
+    @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-400;
+  }
+  .btn-danger {
+    @apply border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  }
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,42,67,0.05)];
+  }
+  .input {
+    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800
+           placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20;
+  }
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+  .nav-item {
+    @apply flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400
+           transition-colors hover:bg-white/5 hover:text-white;
+  }
+  .nav-item-active {
+    @apply bg-brand-600/15 text-white;
+    box-shadow: inset 3px 0 0 #2f7de1;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid #2f7de1;
+  outline-offset: 2px;
+}
+
+@keyframes score-in {
+  from { width: 0; }
+}
+.score-fill {
+  animation: score-in 0.6s ease-out;
+}
