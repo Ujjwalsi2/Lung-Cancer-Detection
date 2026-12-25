@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pillow
+numpy
+pydantic
+tensorflow>=2.16
+scikit-learn
+pytest
+httpx
+pandas
+scipy
+pydantic-settings
+python-dotenv
+google-auth
