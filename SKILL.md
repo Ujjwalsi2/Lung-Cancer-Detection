@@ -44,6 +44,7 @@ cannot say "unknown"), patient triage, or anything presented to a patient as a r
 | Goal | Command (run from the repo root) |
 |------|----------------------------------|
 | Backend up? | `python scripts/lungscan.py health` |
+| Get model weights (one-time) | `python scripts/lungscan.py setup-weights` |
 | Installed models + test accuracy | `python scripts/lungscan.py models` |
 | Classify images | `python scripts/lungscan.py predict a.png b.jpg` |
 | Compare all models | `python scripts/lungscan.py predict a.png --model all` |
@@ -79,9 +80,17 @@ python scripts/lungscan.py health
 python scripts/lungscan.py models
 ```
 
-If none are installed, either copy a trained pair `models/<id>.keras` + `models/<id>.json` into
-`models/`, or train (step 5). Report the model's `test_images` and `test_accuracy` to the user
-so they can judge how much to trust it.
+If none are installed, first try the published weights (one command, ~125 MB):
+
+```bash
+python scripts/lungscan.py setup-weights   # downloads .keras + .json pairs into models/
+```
+
+Then re-run `models`. If the release has no weights yet, either copy a trained pair
+`models/<id>.keras` + `models/<id>.json` into `models/`, or train your own (step 5).
+Report the model's `test_images` and `test_accuracy` to the user so they can judge how
+much to trust it. Note the weights are trained on public research data (e.g. LC25000) -
+tell the user their own scans may differ.
 
 ### 3. Classify
 
@@ -143,7 +152,8 @@ See [references/API.md](references/API.md) for every endpoint, payload and error
 
 ## Files
 
-- `scripts/lungscan.py` - stdlib-only CLI used by this skill
+- `scripts/lungscan.py` - stdlib-only CLI used by this skill (`setup-weights` pulls the
+  published `.keras`/`.json` pairs from the repo's GitHub Release into `models/`)
 - `references/API.md` - full REST reference
 - `backend/main.py` - FastAPI service (OpenAPI docs at `/api/docs`)
 - `train.py`, `ml/core.py` - training pipeline and shared preprocessing

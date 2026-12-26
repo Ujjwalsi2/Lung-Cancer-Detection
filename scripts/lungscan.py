@@ -5,6 +5,7 @@ Standard library only. Talks to a running backend (default http://127.0.0.1:8000
 
     python scripts/lungscan.py health
     python scripts/lungscan.py models
+    python scripts/lungscan.py setup-weights        # one-time: download published model weights
     python scripts/lungscan.py predict scan1.png scan2.jpg --model all
     python scripts/lungscan.py history --limit 20
     python scripts/lungscan.py stats            # admin
@@ -13,6 +14,7 @@ Standard library only. Talks to a running backend (default http://127.0.0.1:8000
 Environment:
     LUNGSCAN_API          base URL of the backend (default http://127.0.0.1:8000)
     LUNGSCAN_ADMIN_TOKEN  sent as X-Admin-Token for admin commands when the server sets ADMIN_TOKEN
+    LUNGSCAN_REPO         GitHub repo for setup-weights (default Ujjwalsi2/Lung-Cancer-Detection)
 
 Exit codes: 0 success, 1 request/server error, 2 usage error, 3 backend unreachable.
 Research use only: outputs are model scores, not diagnoses.
@@ -29,6 +31,7 @@ from urllib import error, parse, request
 
 DISCLAIMER = "Research use only. These are model scores, not a diagnosis."
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp"}
+DEFAULT_REPO = os.getenv("LUNGSCAN_REPO", "Ujjwalsi2/Lung-Cancer-Detection")
 
 
 class ApiError(Exception):
@@ -166,6 +169,55 @@ def cmd_status(c, a):
         print(s["log"])
 
 
+def gh_api(path):
+    req = request.Request(f"https://api.github.com{path}",
+                          headers={"User-Agent": "lungscan-skill", "Accept": "application/vnd.github+json"})
+    try:
+        with request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read())
+    except error.HTTPError as e:
+        raise ApiError(e.code, "github_error", f"GitHub API returned {e.code} for {path}")
+    except (error.URLError, ConnectionError, TimeoutError) as e:
+        raise Unreachable(f"Cannot reach github.com ({getattr(e, 'reason', e)})")
+
+def download(url, dest, timeout=300):
+    req = request.Request(url, headers={"User-Agent": "lungscan-skill"})
+    with request.urlopen(req, timeout=timeout) as resp, open(dest, "wb") as fh:
+        while chunk := resp.read(1 << 20):
+            fh.write(chunk)
+
+def cmd_setup_weights(c, a):
+    rel_path = "/releases/latest" if a.release == "latest" else f"/releases/tags/{a.release}"
+    try:
+        rel = gh_api(f"/repos/{a.repo}{rel_path}")
+    except ApiError as e:
+        raise ApiError(e.status, "no_release", f"No published weights found ({e.message}). "
+                       "The maintainer may not have cut a weights release yet.")
+    assets = [x for x in rel.get("assets", []) if x["name"].endswith((".keras", ".json"))]
+    if not assets:
+        raise ApiError(404, "no_weights", f"Release '{rel.get('tag_name')}' has no .keras/.json assets.")
+    out = Path(a.models_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    fetched = []
+    for x in assets:
+        dest = out / x["name"]
+        if dest.exists() and not a.force:
+            print(f"skip {x['name']} (already exists; use --force to overwrite)")
+            continue
+        download(x["browser_download_url"], dest)
+        fetched.append(x["name"])
+        print(f"downloaded {x['name']} ({x['size'] / 1e6:.1f} MB)")
+    if a.json:
+        print(json.dumps({"release": rel.get("tag_name"), "models_dir": str(out),
+                          "downloaded": fetched, "release_url": rel.get("html_url")}))
+        return
+    stems = {p.stem for p in out.glob("*.keras")}
+    missing = [s for s in stems if not (out / f"{s}.json").is_file()]
+    print(f"{len(fetched)} file(s) fetched into {out}. {len(stems)} model(s) installed.")
+    for s in missing:
+        print(f"warning: {s}.keras has no matching .json - the backend will not list it", file=sys.stderr)
+
+
 def cmd_train(c, a):
     r = c.call("POST", "/api/admin/train", admin=True)
     if not a.wait:
@@ -191,6 +243,12 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("health", help="check the backend").set_defaults(fn=cmd_health)
     sub.add_parser("models", help="list installed models").set_defaults(fn=cmd_models)
+    sw = sub.add_parser("setup-weights", help="download published model weights into models/")
+    sw.add_argument("--models-dir", default="models", help="where to put the weights (default: models/)")
+    sw.add_argument("--release", default="latest", help="release tag to use, or 'latest' (default)")
+    sw.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo owner/name")
+    sw.add_argument("--force", action="store_true", help="re-download files that already exist")
+    sw.set_defaults(fn=cmd_setup_weights)
     pr = sub.add_parser("predict", help="classify one or more images")
     pr.add_argument("images", nargs="+")
     pr.add_argument("--model", help="model id, or 'all' to compare every installed model (default: first)")

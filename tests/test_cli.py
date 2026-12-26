@@ -54,3 +54,30 @@ def test_cli_unknown_model_and_bad_file(tmp_path, monkeypatch, capsys):
 
 def test_cli_unreachable(capsys):
     assert lungscan.main(["--api", "http://127.0.0.1:9", "health"]) == 3
+
+
+def test_setup_weights(tmp_path, monkeypatch, capsys):
+    assets = [
+        {"name": "m-1.keras", "size": 100, "browser_download_url": "https://x/m-1.keras"},
+        {"name": "m-1.json", "size": 10, "browser_download_url": "https://x/m-1.json"},
+        {"name": "notes.txt", "size": 5, "browser_download_url": "https://x/notes.txt"},
+    ]
+    monkeypatch.setattr(lungscan, "gh_api", lambda path: {"tag_name": "weights-v1", "assets": assets})
+    monkeypatch.setattr(lungscan, "download",
+                        lambda url, dest: Path(dest).write_bytes(b"x"))
+    code, out = run(monkeypatch, capsys, "setup-weights", "--models-dir", str(tmp_path))
+    assert code == 0
+    assert (tmp_path / "m-1.keras").is_file() and (tmp_path / "m-1.json").is_file()
+    assert not (tmp_path / "notes.txt").exists()
+    assert "1 model(s) installed" in out.out
+    # second run skips existing files
+    code, out = run(monkeypatch, capsys, "setup-weights", "--models-dir", str(tmp_path))
+    assert code == 0 and "skip m-1.keras" in out.out
+
+
+def test_setup_weights_no_release(tmp_path, monkeypatch, capsys):
+    def boom(path):
+        raise lungscan.ApiError(404, "Not Found", "nf")
+    monkeypatch.setattr(lungscan, "gh_api", boom)
+    code, out = run(monkeypatch, capsys, "setup-weights", "--models-dir", str(tmp_path))
+    assert code == 1 and "no_release" in out.err
