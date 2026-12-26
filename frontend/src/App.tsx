@@ -31,7 +31,7 @@ function Icon({ children }: { children: ReactNode }) {
 function Logo({ dark = false }: { dark?: boolean }) {
   return <div className="flex items-center gap-3">
     <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
-      <rect width="38" height="38" rx="11" fill={dark ? '#2f7de1' : '#0f766e'} />
+      <rect width="38" height="38" rx="11" fill={dark ? '#2f7de1' : '#1f66c8'} />
       <path d="M10 20h5.5l2-6.5 3 13 2-6.5H28" stroke="white" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
     <div>
@@ -60,6 +60,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [apiUp, setApiUp] = useState<boolean | null>(null)
+  const [apiVersion, setApiVersion] = useState('')
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark')
   const [user, setUser] = useState<User | null>(null)
   const [googleId, setGoogleId] = useState<string | null>(null)
@@ -116,6 +117,7 @@ export default function App() {
       .catch(() => { setApiUp(false); setError('Cannot reach the analysis server. Start the backend, then check again.') })
   }
   useEffect(refresh, [])
+  useEffect(() => { fetch('/api/health').then(r => r.json()).then(h => setApiVersion(h.version ?? '')).catch(() => {}) }, [apiUp])
   useEffect(() => {
     if (!file) return setUrl('')
     const u = URL.createObjectURL(file); setUrl(u)
@@ -164,10 +166,16 @@ export default function App() {
           className={`nav-item w-full ${tab === n.id ? 'nav-item-active' : ''}`}>
           <Icon>{n.icon}</Icon>{n.label}
         </button>)}
+        <div className="my-3 border-t border-white/10" />
+        <a href="/api/docs" target="_blank" rel="noreferrer" className="nav-item w-full">
+          <Icon><path d="M7 4h7l5 5v11a1 1 0 01-1 1H7a1 1 0 01-1-1V5a1 1 0 011-1z" strokeLinejoin="round" /><path d="M14 4v5h5M9 13h6M9 17h4" strokeLinecap="round" /></Icon>API docs
+          <svg className="ml-auto" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </a>
       </nav>
       <div className="mx-3 mb-4 rounded-xl border border-white/10 bg-white/5 p-3">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Disclaimer</p>
         <p className="mt-1 text-[11px] leading-relaxed text-slate-400">Research prototype. Not a medical device. Do not use for diagnosis.</p>
+        {apiVersion && <p className="mt-2 font-mono text-[10px] text-slate-500">API v{apiVersion}</p>}
       </div>
     </aside>
 
@@ -329,6 +337,15 @@ export default function App() {
           </section>
         </>}
       </main>
+
+      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 px-6 py-4 text-xs text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
+        <span>© {new Date().getFullYear()} PulmoScan · Research use only, not a medical device</span>
+        <span className="ml-auto flex items-center gap-4">
+          {apiVersion && <span className="font-mono">API v{apiVersion}</span>}
+          <a className="hover:text-brand-700 hover:underline dark:hover:text-brand-300" href="/api/docs" target="_blank" rel="noreferrer">API docs</a>
+          <a className="hover:text-brand-700 hover:underline dark:hover:text-brand-300" href="https://github.com/Ujjwalsi2/Lung-Cancer-Detection" target="_blank" rel="noreferrer">GitHub</a>
+        </span>
+      </footer>
     </div>
   </div>
 }

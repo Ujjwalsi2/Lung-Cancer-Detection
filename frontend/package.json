@@ -1,4 +1,22 @@
-{"name":"lung-ui","private":true,"type":"module",
-"scripts":{"dev":"vite","build":"tsc --noEmit && vite build"},
-"dependencies":{"react":"^19","react-dom":"^19"},
-"devDependencies":{"@tailwindcss/vite":"^4","tailwindcss":"^4","@vitejs/plugin-react":"^5","vite":"^7","typescript":"^5","@types/react":"^19","@types/react-dom":"^19"}}
+{
+  "name": "pulmoscan-ui",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.19" },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": { "react": "^19", "react-dom": "^19" },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "tailwindcss": "^4",
+    "@vitejs/plugin-react": "^5",
+    "vite": "^7",
+    "typescript": "^5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  }
+}

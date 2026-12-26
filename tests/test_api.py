@@ -133,3 +133,14 @@ def test_job_state_interrupted(tmp_path, monkeypatch):
     (tmp_path / "train_state.json").write_text(json.dumps({"status": "running", "pid": 1}))
     admin()
     assert client.get("/api/admin/state").json()["status"] == "interrupted"
+
+def test_health_reports_version_and_model_count(tmp_path, monkeypatch):
+    fixture(tmp_path, monkeypatch)
+    r = client.get("/api/health")
+    body = r.json()
+    assert body["version"] == main.__version__ and body["models_installed"] == 1
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+def test_docs_served_under_api_prefix():
+    assert client.get("/api/openapi.json").json()["info"]["title"] == "PulmoScan API"
+    assert client.get("/api/docs").status_code == 200
