@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 from pydantic import BaseModel
 
+from backend import __version__
 from backend.config import get_settings
 from ml.core import to_array, preprocess
 
@@ -25,9 +26,29 @@ STATE_FILE = DATA_DIR / "train_state.json"
 IMAGE_ID = re.compile(r"[0-9a-f]{32}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 log = logging.getLogger("api")
-app = FastAPI(title="Lung image research API")
+app = FastAPI(
+    title="PulmoScan API",
+    version=__version__,
+    summary="Lung CT image classification for research and education. Not a medical device.",
+    description="Classify lung CT slices with versioned Keras models (custom CNN, EfficientNetB0, ResNet50), "
+                "keep an audit trail of predictions, and curate labelled scans for retraining.\n\n"
+                "**Research use only. Outputs are model scores, not diagnoses.**",
+    docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json",
+    openapi_tags=[{"name": "inference", "description": "Models, predictions and history"},
+                  {"name": "auth", "description": "Optional Google sign-in"},
+                  {"name": "admin", "description": "Labelling, dataset stats, training and model lifecycle "
+                                                   "(localhost or X-Admin-Token)"}],
+)
 app.add_middleware(CORSMiddleware, allow_origins=S.cors_origin_list,
                    allow_methods=["GET", "POST", "DELETE"])
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
 _cache, _lock = {}, threading.Lock()
 
 class ModelInfo(BaseModel):
@@ -179,11 +200,11 @@ class GoogleCredential(BaseModel):
 def public_user(u):
     return {"id": u["id"], "email": u["email"], "name": u["name"], "picture": u["picture"]}
 
-@app.get("/api/auth/config")
+@app.get("/api/auth/config", tags=["auth"])
 def auth_config():
     return {"google_client_id": S.google_client_id or None}
 
-@app.post("/api/auth/google")
+@app.post("/api/auth/google", tags=["auth"])
 def google_signin(body: GoogleCredential):
     if not S.google_client_id:
         fail(503, "auth_disabled", "Google sign-in is not configured on this server.")
@@ -213,7 +234,7 @@ def google_signin(body: GoogleCredential):
                                      "name": claims.get("name", claims.get("email", "")),
                                      "picture": claims.get("picture")}}
 
-@app.post("/api/auth/logout")
+@app.post("/api/auth/logout", tags=["auth"])
 def logout(request: Request):
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
@@ -222,7 +243,7 @@ def logout(request: Request):
                          (hashlib.sha256(auth[7:].encode()).hexdigest(),))
     return {"ok": True}
 
-@app.get("/api/auth/me")
+@app.get("/api/auth/me", tags=["auth"])
 def me(request: Request):
     user = current_user(request)
     if not user:
@@ -259,12 +280,13 @@ def job_status():
 
 # ---------- endpoints ----------
 
-@app.get("/api/health")
+@app.get("/api/health", tags=["inference"])
 def health():
-    return {"status": "ok", "inference_available": bool(registry()),
-            "admin_token_required": bool(S.admin_token)}
+    installed = registry()
+    return {"status": "ok", "version": __version__, "inference_available": bool(installed),
+            "models_installed": len(installed), "admin_token_required": bool(S.admin_token)}
 
-@app.get("/api/models", response_model=list[ModelInfo])
+@app.get("/api/models", response_model=list[ModelInfo], tags=["inference"])
 def models():
     return list(registry().values())
 
@@ -292,7 +314,7 @@ def read_image(file):
     except Exception:
         fail(400, "invalid_image", "Upload a readable PNG, JPEG or BMP image.")
 
-@app.get("/api/history")
+@app.get("/api/history", tags=["inference"])
 def history(request: Request, limit: int = 100):
     limit = max(1, min(limit, 500))
     if not DB_PATH.is_file():
@@ -306,7 +328,7 @@ def history(request: Request, limit: int = 100):
     return [{"created_at": r[0], "model_id": r[1], "version": r[2], "predicted_class": r[3],
              "scores": json.loads(r[4]), "image_sha256": r[5]} for r in rows]
 
-@app.post("/api/predict", response_model=Prediction)
+@app.post("/api/predict", response_model=Prediction, tags=["inference"])
 def predict(request: Request, model_id: str, file: UploadFile = File(...)):
     meta = registry().get(model_id)
     if not meta:
@@ -326,7 +348,7 @@ def predict(request: Request, model_id: str, file: UploadFile = File(...)):
     return Prediction(model_id=model_id, version=meta["version"], scores=scores,
                       predicted_class=predicted)
 
-@app.post("/api/uploads")
+@app.post("/api/uploads", tags=["inference"])
 def contribute(request: Request, file: UploadFile = File(...)):
     img, data = read_image(file)
     folder = DATA_DIR / "pending"
@@ -344,7 +366,6 @@ def contribute(request: Request, file: UploadFile = File(...)):
 
 def local_only(request: Request):
     if S.admin_token:
-        import secrets
         token = request.headers.get("x-admin-token", "")
         if not secrets.compare_digest(token, S.admin_token):
             fail(403, "forbidden", "A valid admin token is required.")
@@ -365,7 +386,7 @@ def pending_file(name):
         fail(404, "not_found", "That upload no longer exists.")
     return f
 
-@app.get("/api/admin/state", dependencies=admin)
+@app.get("/api/admin/state", dependencies=admin, tags=["admin"])
 def state():
     logfile = DATA_DIR / "train.log"
     if job and job.poll() is not None:
@@ -385,13 +406,13 @@ def state():
             "status": status, "started_at": saved.get("started_at"),
             "log": logfile.read_text(errors="replace")[-3000:] if logfile.is_file() else ""}
 
-@app.get("/api/admin/pending/{name}", dependencies=admin)
+@app.get("/api/admin/pending/{name}", dependencies=admin, tags=["admin"])
 def preview(name: str):
     pending_file(name)  # validates
     thumb = DATA_DIR / "pending" / f"{name}.thumb.png"
     return FileResponse(thumb if thumb.is_file() else pending_file(name))
 
-@app.post("/api/admin/pending/{name}", dependencies=admin)
+@app.post("/api/admin/pending/{name}", dependencies=admin, tags=["admin"])
 def label(name: str, label: str):
     f = pending_file(name)
     if label not in classes():
@@ -404,7 +425,7 @@ def label(name: str, label: str):
     manifest_set(name, status="labeled", label=label,
                  labeled_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
-@app.delete("/api/admin/pending/{name}", dependencies=admin)
+@app.delete("/api/admin/pending/{name}", dependencies=admin, tags=["admin"])
 def discard(name: str):
     f = pending_file(name)
     f.unlink()
@@ -413,11 +434,11 @@ def discard(name: str):
         thumb.unlink()
     manifest_set(name, status="discarded")
 
-@app.get("/api/admin/manifest", dependencies=admin)
+@app.get("/api/admin/manifest", dependencies=admin, tags=["admin"])
 def manifest():
     return manifest_rows()
 
-@app.get("/api/admin/stats", dependencies=admin)
+@app.get("/api/admin/stats", dependencies=admin, tags=["admin"])
 def stats():
     counts = {c: {"base": 0, "new": 0} for c in classes()}
     for source in ("base", "new"):
@@ -445,7 +466,7 @@ def family(model_id):
 def model_files(model_id):
     return MODEL_DIR / f"{model_id}.keras", MODEL_DIR / f"{model_id}.json"
 
-@app.delete("/api/admin/models/{model_id}", dependencies=admin)
+@app.delete("/api/admin/models/{model_id}", dependencies=admin, tags=["admin"])
 def delete_model(model_id: str):
     if not MODEL_ID.fullmatch(model_id) or model_id not in registry():
         fail(404, "not_found", "That model is not installed.")
@@ -454,7 +475,7 @@ def delete_model(model_id: str):
     json_path.unlink()
     return {"deleted": model_id}
 
-@app.post("/api/admin/models/prune", dependencies=admin)
+@app.post("/api/admin/models/prune", dependencies=admin, tags=["admin"])
 def prune_models(keep: int | None = None):
     """Delete older versions, keeping the newest `keep` per model family."""
     keep = keep or KEEP_VERSIONS
@@ -473,7 +494,7 @@ def prune_models(keep: int | None = None):
 
 job = None
 
-@app.post("/api/admin/train", dependencies=admin)
+@app.post("/api/admin/train", dependencies=admin, tags=["admin"])
 def train():
     global job
     with _lock:
@@ -482,5 +503,6 @@ def train():
         DATA_DIR.mkdir(exist_ok=True)
         with open(DATA_DIR / "train.log", "w") as out:
             job = subprocess.Popen([sys.executable, "train.py"], stdout=out, stderr=subprocess.STDOUT)
-        write_state(status="running", pid=job.pid,
-                    started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        write_state(status="running", pid=job.pid, started_at=started)
+    return {"status": "running", "started_at": started}
