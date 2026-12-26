@@ -124,3 +124,8 @@ cd frontend && npm run build   # type check and production build
 
 `lung_cancer_detection.py` is the original Tkinter and matplotlib prototype for binary
 classification. It is kept for reference. `train.py` replaces it.
+
+## License
+
+[MIT](LICENSE) for the code. Pretrained weights are provided as-is for research and educational
+use only via GitHub Releases — not a medical device, not for diagnosis.
